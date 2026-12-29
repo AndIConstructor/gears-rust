@@ -11,6 +11,7 @@ use toolkit_security::AccessScope;
 use uuid::Uuid;
 
 use super::entity::connections::{self, Column, Entity as ConnectionEntity};
+use super::error::map_scope_error;
 use crate::domain::connection::{Connection, ConnectionSettings, ConnectionState};
 use crate::domain::error::DomainError;
 use crate::domain::repo::ConnectionRepository;
@@ -113,6 +114,27 @@ impl ConnectionRepository for SeaOrmConnectionRepository {
     }
 }
 
+pub(super) async fn check_connection_version<C: DBRunner>(
+    tx: &C,
+    scope: &AccessScope,
+    connection_id: Uuid,
+    version: i64,
+) -> Result<(), DomainError> {
+    let connection = ConnectionEntity::find()
+        .secure()
+        .scope_with(scope)
+        .filter(Condition::all().add(Column::Id.eq(connection_id)))
+        .lock_shared()
+        .one(tx)
+        .await
+        .map_err(map_scope_error)?;
+    if connection.is_some_and(|connection| connection.version == version) {
+        Ok(())
+    } else {
+        Err(DomainError::ConnectionDataDeleted)
+    }
+}
+
 async fn find_one<C: DBRunner>(
     conn: &C,
     scope: &AccessScope,
@@ -171,14 +193,4 @@ fn map_write_error(error: ScopeError, name: &str) -> DomainError {
         };
     }
     map_scope_error(error)
-}
-
-fn map_scope_error(error: ScopeError) -> DomainError {
-    match error {
-        ScopeError::Db(error) => DomainError::Database(error.into()),
-        ScopeError::Denied(_) | ScopeError::TenantNotInScope { .. } => {
-            DomainError::Forbidden(error.to_string())
-        }
-        other => DomainError::Internal(other.to_string()),
-    }
 }

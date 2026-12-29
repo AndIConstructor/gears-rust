@@ -41,7 +41,9 @@ impl From<DomainError> for CanonicalError {
                     .with_resource("connection")
                     .create()
             }
-            DomainError::Internal(_) => {
+            DomainError::ConnectionDataDeleted
+            | DomainError::ProjectPathTooLong
+            | DomainError::Internal(_) => {
                 error!(%detail, "gitlab-mirror internal error");
                 CanonicalError::internal(INTERNAL_DETAIL).create()
             }

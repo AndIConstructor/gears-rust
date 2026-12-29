@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::domain::connection::{Connection, ConnectionSettings};
 use crate::domain::error::DomainError;
+use crate::domain::project::Project;
 
 #[async_trait]
 pub trait ConnectionRepository: Send + Sync {
@@ -30,4 +31,43 @@ pub trait ConnectionRepository: Send + Sync {
     ) -> Result<Option<Connection>, DomainError>;
 
     async fn delete(&self, scope: &AccessScope, id: Uuid) -> Result<bool, DomainError>;
+}
+
+#[async_trait]
+pub trait ProjectRepository: Send + Sync {
+    async fn save(
+        &self,
+        scope: &AccessScope,
+        tenant_id: Uuid,
+        connection_id: Uuid,
+        version: i64,
+        projects: Vec<Project>,
+    ) -> Result<(), DomainError>;
+
+    async fn find_by_id(
+        &self,
+        scope: &AccessScope,
+        connection_id: Uuid,
+        project_id: i64,
+    ) -> Result<Option<Project>, DomainError>;
+
+    async fn find_by_path(
+        &self,
+        scope: &AccessScope,
+        connection_id: Uuid,
+        path: &str,
+    ) -> Result<Option<Project>, DomainError>;
+
+    async fn list(
+        &self,
+        scope: &AccessScope,
+        connection_id: Uuid,
+    ) -> Result<Vec<Project>, DomainError>;
+
+    async fn delete(
+        &self,
+        scope: &AccessScope,
+        connection_id: Uuid,
+        project_id: i64,
+    ) -> Result<bool, DomainError>;
 }

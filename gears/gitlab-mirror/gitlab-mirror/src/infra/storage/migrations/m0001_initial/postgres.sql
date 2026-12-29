@@ -9,3 +9,19 @@ CREATE TABLE IF NOT EXISTS gitlab_mirror__connections (
     PRIMARY KEY (tenant_id, id),
     CONSTRAINT uq_gitlab_mirror__connections__name UNIQUE (tenant_id, name)
 );
+
+CREATE TABLE IF NOT EXISTS gitlab_mirror__projects (
+    tenant_id UUID NOT NULL,
+    connection_id UUID NOT NULL,
+    project_id BIGINT NOT NULL,
+    path_with_namespace VARCHAR(1024),
+    path_lower VARCHAR(1024),
+    state VARCHAR(32) NOT NULL,
+    gone_at TIMESTAMPTZ,
+    visibility VARCHAR(32) NOT NULL,
+    default_branch TEXT,
+    data_json TEXT NOT NULL,
+    extracted_at TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (tenant_id, connection_id, project_id),
+    CONSTRAINT uq_gitlab_mirror__projects__path UNIQUE (tenant_id, connection_id, path_lower)
+);

@@ -3209,6 +3209,7 @@ dependencies = [
  "cf-gears-toolkit-db-macros",
  "cf-gears-toolkit-macros",
  "cf-gears-toolkit-security",
+ "chrono",
  "sea-orm",
  "sea-orm-migration",
  "serde",

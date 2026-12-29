@@ -16,6 +16,12 @@ pub enum DomainError {
     )]
     InvalidConnectionName,
 
+    #[error("The connection or its data was deleted while the sync was running")]
+    ConnectionDataDeleted,
+
+    #[error("The path of the project is longer than 1024 characters")]
+    ProjectPathTooLong,
+
     #[error("Access forbidden: {0}")]
     Forbidden(String),
 

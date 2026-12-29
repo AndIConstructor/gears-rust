@@ -1,41 +1,17 @@
 #![allow(clippy::unwrap_used)]
 
-use std::sync::Arc;
+mod common;
 
+use common::{OTHER_TENANT, TENANT, database, settings};
 use gitlab_mirror::domain::connection::{ConnectionSettings, ConnectionState};
 use gitlab_mirror::domain::error::DomainError;
 use gitlab_mirror::domain::repo::ConnectionRepository;
 use gitlab_mirror::domain::validate::validate_connection_name;
 use gitlab_mirror::infra::storage::connection_repo::SeaOrmConnectionRepository;
-use gitlab_mirror::infra::storage::migrations::Migrator;
-use sea_orm_migration::MigratorTrait;
-use toolkit_db::migration_runner::run_migrations_for_testing;
-use toolkit_db::{ConnectOpts, DBProvider, connect_db};
 use toolkit_security::AccessScope;
-use uuid::Uuid;
-
-const TENANT: Uuid = Uuid::from_u128(1);
-const OTHER_TENANT: Uuid = Uuid::from_u128(2);
 
 async fn repository() -> SeaOrmConnectionRepository {
-    let options = ConnectOpts {
-        max_conns: Some(1),
-        min_conns: Some(1),
-        ..Default::default()
-    };
-    let db = connect_db("sqlite::memory:", options).await.unwrap();
-    run_migrations_for_testing(&db, Migrator::migrations())
-        .await
-        .unwrap();
-    SeaOrmConnectionRepository::new(Arc::new(DBProvider::new(db)))
-}
-
-fn settings(name: &str) -> ConnectionSettings {
-    ConnectionSettings {
-        name: name.to_owned(),
-        server_url: "https://gitlab.com".to_owned(),
-        credential_key: "gitlab-token".to_owned(),
-    }
+    SeaOrmConnectionRepository::new(database().await)
 }
 
 #[tokio::test]

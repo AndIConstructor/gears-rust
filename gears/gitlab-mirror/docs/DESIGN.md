@@ -553,11 +553,15 @@ All keys start with `tenant_id`. `connection_id` is a UUID of the gear; all othe
 | Column | Description |
 |---|---|
 | `tenant_id`, `connection_id`, `project_id` | Primary key |
-| `path_with_namespace` | Current full path, at most 1024 characters, see below; unique inside the connection; empty when another project took it and this one is gone |
+| `path_with_namespace` | Current full path as GitLab writes it, at most 1024 characters; `NULL` when another project took it and this one is gone |
+| `path_lower` | The same path in lower case, used to find a project by its path; unique inside the connection; `NULL` together with `path_with_namespace`. See below |
 | `state`, `gone_at` | `active` or `gone`, and since when; a `gone` project cannot be read, see [3.8.4](#384-full-listing-and-removed-items) |
 | `visibility`, `default_branch`, `data_json` | From GitLab; `data_json` holds the REST object with only the fields that `ContentFilter` keeps |
+| `extracted_at` | When the row was read |
 
-**Length of a path.** A unique index on MariaDB holds at most 3072 bytes, and 1024 characters in `utf8mb4` need 4096. GitLab paths have only ASCII characters, so on MariaDB the column is `VARCHAR(1024) CHARACTER SET ascii COLLATE ascii_bin`. A longer path is never cut off: the sync of such a project ends as `failed` with that reason.
+**Upper and lower case in a path.** GitLab ignores it: `GET /projects/GitLab-Org%2FGitLab-Runner` returns the project `gitlab-org/gitlab-runner`. The gear does the same: it puts the path of a request in lower case and looks for it in `path_lower`. The answer shows `path_with_namespace`.
+
+**Length of a path.** A unique index on MariaDB holds at most 3072 bytes, and 1024 characters in `utf8mb4` need 4096. GitLab paths have only ASCII characters, so on MariaDB `path_lower` is `VARCHAR(1024) CHARACTER SET ascii COLLATE ascii_bin`. A longer path is never cut off: the sync of such a project ends as `failed` with that reason.
 
 #### Table: gitlab_mirror__project_groups
 
@@ -566,7 +570,8 @@ All keys start with `tenant_id`. `connection_id` is a UUID of the gear; all othe
 | Column | Description |
 |---|---|
 | `tenant_id`, `connection_id`, `project_id`, `group_id` | Primary key |
-| `group_path` | Full path of the group |
+| `group_path` | Full path of the group as GitLab writes it |
+| `group_path_lower` | The same path in lower case, used to find a group by its path, because GitLab ignores upper and lower case there too |
 
 One row for each group above a project. The project itself names only its nearest group, so a list by the id of a higher group would find nothing. **Example**: project 24075172 is `gitlab-org/security-products/analyzers/semgrep`:
 
@@ -862,14 +867,14 @@ A commit has no `updated_at`. New comments on commits are found through `GET /pr
 
 GitLab's own `id` is stored as well and served unchanged. It is not the key of issues and merge requests, because clients and GraphQL batches address them by `iid`.
 
-A caller who gives a path is answered through `gitlab_mirror__projects.path_with_namespace`. When a sync by path gets a project whose id is already stored under another path, the stored path is updated and the data stays.
+A caller who gives a path is answered through `gitlab_mirror__projects.path_lower`. When a sync by path gets a project whose id is already stored under another path, the stored path is updated and the data stays.
 
 **A path that changed hands.** Project 7 moves from `a/b` to `c/b`, and a new project 8 is created at `a/b`. When a sync finds project 8 at a path that is stored for project 7, it first reads project 7 by its id:
 
 - GitLab returns it: project 7 gets its new path `c/b`, then project 8 gets `a/b`, in one transaction.
-- GitLab does not return it: the path of project 7 becomes empty, project 8 gets `a/b`, and project 7 is checked as in "A project that is gone" in [3.8.4](#384-full-listing-and-removed-items).
+- GitLab does not return it: the path of project 7 becomes `NULL`, project 8 gets `a/b`, and project 7 is checked as in "A project that is gone" in [3.8.4](#384-full-listing-and-removed-items).
 
-`path_with_namespace` is unique inside a connection, so two projects can never answer to one path.
+`path_lower` is unique inside a connection, so two projects can never answer to one path.
 
 #### 3.8.4 Full Listing and Removed Items
 
