@@ -3,18 +3,21 @@ use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use axum::Router;
+use sea_orm_migration::{MigrationTrait, MigratorTrait};
 use tokio_util::sync::CancellationToken;
 use toolkit::api::OpenApiRegistry;
+use toolkit::contracts::DatabaseCapability;
 use toolkit::{Gear, GearCtx, Healthcheck, HealthcheckResult, RestApiCapability};
 use tracing::info;
 
 use crate::api::rest::routes;
 use crate::config::GitlabMirrorConfig;
 use crate::domain::service::Service;
+use crate::infra::storage::migrations::Migrator;
 
 #[toolkit::gear(
     name = "gitlab-mirror",
-    capabilities = [rest, stateful],
+    capabilities = [rest, db, stateful],
     lifecycle(entry = "serve", stop_timeout = "30s")
 )]
 #[derive(Default)]
@@ -44,6 +47,12 @@ impl Gear for GitlabMirrorGear {
         self.service
             .set(Arc::new(Service))
             .map_err(|_| anyhow::anyhow!("{} gear already initialized", Self::MODULE_NAME))
+    }
+}
+
+impl DatabaseCapability for GitlabMirrorGear {
+    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
+        Migrator::migrations()
     }
 }
 

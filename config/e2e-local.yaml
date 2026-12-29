@@ -681,6 +681,11 @@ gears:
       api_base_url: "https://api.github.com"
 
   gitlab-mirror:
+    database:
+      server: "sqlite_users"
+      file: "gitlab_mirror.db"
+      params:
+        transaction_mode: "immediate"
     config: {}
 
   file-parser:

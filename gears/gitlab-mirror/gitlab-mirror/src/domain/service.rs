@@ -11,7 +11,7 @@ pub struct Service;
 impl Service {
     #[allow(
         clippy::unused_self,
-        reason = "the service gets its storage with issue 6759"
+        reason = "the service reads connections once access control is there, issue 6760"
     )]
     pub fn get_connection(
         &self,

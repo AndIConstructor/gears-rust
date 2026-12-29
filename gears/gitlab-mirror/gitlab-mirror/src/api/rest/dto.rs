@@ -17,8 +17,8 @@ pub struct ConnectionDto {
 impl From<Connection> for ConnectionDto {
     fn from(connection: Connection) -> Self {
         Self {
-            name: connection.name,
-            server_url: connection.server_url,
+            name: connection.settings.name,
+            server_url: connection.settings.server_url,
         }
     }
 }

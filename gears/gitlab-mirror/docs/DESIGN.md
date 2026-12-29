@@ -215,6 +215,8 @@ SeaORM through toolkit-db, with migrations for SQLite, PostgreSQL and MariaDB. S
 
 A name has at most 63 bytes. The gear macro cannot declare a `db_namespace` yet, so the full names are written in the entities and migrations.
 
+The connection names `work` and `Work` are two different names on all three databases. PostgreSQL and SQLite do this by default. On MariaDB, every text column in a primary key or a unique index must have a `_bin` collation, for example `utf8mb4_bin`. Without it, MariaDB treats `work` and `Work` as the same name.
+
 ## 3. Technical Architecture
 
 ### 3.1 Domain Model
@@ -536,11 +538,13 @@ All keys start with `tenant_id`. `connection_id` is a UUID of the gear; all othe
 | Column | Description |
 |---|---|
 | `tenant_id`, `id` | Primary key |
-| `name` | Unique inside the tenant; part of the URL |
+| `name` | Unique inside the tenant; part of the URL; at most 255 characters, see below |
 | `server_url` | Base URL, stored in one form: host in lower case, no port 443, no `/` at the end; cannot change once a project was synced |
 | `credential_key` | Name of the secret in the credential store |
 | `version` | Raised by an erasure and by `DELETE /data`; see [3.8.6](#386-writes-during-a-deletion) |
 | `state` | `active` or `deleting`; no sync starts on a connection that is being deleted |
+
+**Names.** A name has 1 to 255 characters out of `A-Z`, `a-z`, `0-9`, `-`, `_` and `.`, and its first character is a letter or a digit. `v1` is refused, because the gear's own API uses it. `work` and `Work` are two different names. The gear checks a name before it stores it and answers `400` for any other name. The length of the column is not enough for that, because SQLite does not check it.
 
 #### Table: gitlab_mirror__projects
 
@@ -549,9 +553,11 @@ All keys start with `tenant_id`. `connection_id` is a UUID of the gear; all othe
 | Column | Description |
 |---|---|
 | `tenant_id`, `connection_id`, `project_id` | Primary key |
-| `path_with_namespace` | Current full path; unique inside the connection; empty when another project took it and this one is gone |
+| `path_with_namespace` | Current full path, at most 1024 characters, see below; unique inside the connection; empty when another project took it and this one is gone |
 | `state`, `gone_at` | `active` or `gone`, and since when; a `gone` project cannot be read, see [3.8.4](#384-full-listing-and-removed-items) |
 | `visibility`, `default_branch`, `data_json` | From GitLab; `data_json` holds the REST object with only the fields that `ContentFilter` keeps |
+
+**Length of a path.** A unique index on MariaDB holds at most 3072 bytes, and 1024 characters in `utf8mb4` need 4096. GitLab paths have only ASCII characters, so on MariaDB the column is `VARCHAR(1024) CHARACTER SET ascii COLLATE ascii_bin`. A longer path is never cut off: the sync of such a project ends as `failed` with that reason.
 
 #### Table: gitlab_mirror__project_groups
 
@@ -976,6 +982,7 @@ A queued sync whose server already has its 3 is passed over, and the next one in
 
 - The deletion raises `version` in `gitlab_mirror__connections` for every connection of the tenant.
 - Every write of a sync, a row or a file, happens in a transaction that first reads `version` with a shared lock on the connection's row. If it is not the version the sync started with, nothing is written and the sync ends as `interrupted`.
+- Every store method that writes mirrored items, marks or raw responses takes this `version` as a parameter, so no write can leave the check out. The three sync state tables are written without the check, because the sync still has to store that it was interrupted.
 - The lock is held until the write is finished, for a file until it is complete on disk. Writes of syncs do not wait for each other, but a change of `version` waits for all of them. SQLite has no row locks, but lets only one transaction write at a time. There, the transaction itself is the lock. It has to take the right to write before it reads `version`, so the database needs toolkit-db's setting `transaction_mode=immediate`.
 - Raw responses in files are kept in a folder per version. After the new version is committed, the old folder is deleted. No write into it can still be running: one that began before the change is finished, and a later one reads the new version and stops.
 - When the connection to the database breaks during a file write, the lock is lost too early. The transaction then cannot commit, and the sync deletes the file that it has just written. If the gear stops before that, the file is still in an old folder: each start of the gear and of a sync deletes the folders of old versions that are left.

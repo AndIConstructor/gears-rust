@@ -3,14 +3,14 @@
 The `gitlab-mirror` gear will keep a local copy of GitLab project data (issues, merge requests, discussions, pipelines)
 and serve it through a GitLab-shaped REST API, so that readers do not use up GitLab's rate limits.
 
-This is the skeleton of the gear: it starts and stops with the server, and it has two routes. It does not read from
-GitLab and stores nothing yet. What it will do is described in the [PRD](../docs/PRD.md) and the
-[DESIGN](../docs/DESIGN.md).
+This is the start of the gear: it starts and stops with the server, it has two routes, and its migration creates the
+table `gitlab_mirror__connections`. No route uses the table yet, and the gear does not read from GitLab. What it will do
+is described in the [PRD](../docs/PRD.md) and the [DESIGN](../docs/DESIGN.md).
 
 | Route | Login | Answer |
 |---|---|---|
 | `GET /gitlab-mirror/v1/health` | no | Name and version of the gear |
-| `GET /gitlab-mirror/v1/connections/{connection}` | yes | `404`, until connections can be stored |
+| `GET /gitlab-mirror/v1/connections/{connection}` | yes | `404`, until the route reads the table |
 
 ## Settings
 
