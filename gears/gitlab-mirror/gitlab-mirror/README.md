@@ -20,7 +20,14 @@ from GitLab. What it will do is described in the [PRD](../docs/PRD.md) and the [
 
 ## Run it
 
+Run the server from the root of the repository:
+
 ```bash
 cargo run --bin cf-gears-example-server --no-default-features --features gitlab-mirror,static-tenants,static-authn,static-authz,account-management,static-idp,model-registry -- --config config/e2e-local.yaml run
+```
+
+The server keeps this terminal busy, so send the request from a second one:
+
+```bash
 curl http://127.0.0.1:8086/gitlab-mirror/v1/health
 ```

@@ -2,7 +2,7 @@ use toolkit_canonical_errors::{CanonicalError, resource_error};
 use toolkit_db::DbError;
 use tracing::{error, warn};
 
-use crate::domain::error::DomainError;
+use crate::domain::error::{DomainError, INVALID_CONNECTION_NAME};
 
 #[resource_error(gts_id!("cf.core.gitlab_mirror.connection.v1~"))]
 struct ConnectionError;
@@ -24,27 +24,30 @@ impl From<DomainError> for CanonicalError {
         reason = "one flat match, the tracing macros raise the count"
     )]
     fn from(domain_error: DomainError) -> Self {
-        let detail = domain_error.to_string();
         match domain_error {
-            DomainError::ConnectionNotFound { name } => ConnectionError::not_found(detail)
-                .with_resource(name)
-                .create(),
-            DomainError::ConnectionExists { name } => ConnectionError::already_exists(detail)
-                .with_resource(name)
-                .create(),
+            DomainError::ConnectionNotFound { name } => {
+                ConnectionError::not_found(format!("Connection '{name}' was not found"))
+                    .with_resource(name)
+                    .create()
+            }
+            DomainError::ConnectionExists { name } => {
+                ConnectionError::already_exists(format!("Connection '{name}' already exists"))
+                    .with_resource(name)
+                    .create()
+            }
             DomainError::InvalidConnectionName => ConnectionError::invalid_argument()
-                .with_field_violation("name", detail, "VALIDATION_ERROR")
+                .with_field_violation("name", INVALID_CONNECTION_NAME, "VALIDATION_ERROR")
                 .create(),
-            DomainError::Forbidden(_) => {
+            DomainError::Forbidden(detail) => {
                 warn!(%detail, "gitlab-mirror access denied");
                 ConnectionError::not_found("Connection was not found or is not accessible")
                     .with_resource("connection")
                     .create()
             }
-            DomainError::ConnectionDataDeleted
+            internal @ (DomainError::ConnectionDataDeleted
             | DomainError::ProjectPathTooLong
-            | DomainError::Internal(_) => {
-                error!(%detail, "gitlab-mirror internal error");
+            | DomainError::Internal(_)) => {
+                error!(detail = %internal, "gitlab-mirror internal error");
                 CanonicalError::internal(INTERNAL_DETAIL).create()
             }
             DomainError::Database(db_error) => {

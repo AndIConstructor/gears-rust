@@ -1,6 +1,9 @@
 use thiserror::Error;
 use toolkit_macros::domain_model;
 
+pub const INVALID_CONNECTION_NAME: &str = "The name must have 1 to 255 characters out of A-Z, a-z, 0-9, '-', '_' and '.', \
+    start with a letter or a digit, and not be 'v1'";
+
 #[domain_model]
 #[derive(Debug, Error)]
 pub enum DomainError {
@@ -10,10 +13,7 @@ pub enum DomainError {
     #[error("Connection '{name}' already exists")]
     ConnectionExists { name: String },
 
-    #[error(
-        "The name must have 1 to 255 characters out of A-Z, a-z, 0-9, '-', '_' and '.', \
-         start with a letter or a digit, and not be 'v1'"
-    )]
+    #[error("{}", INVALID_CONNECTION_NAME)]
     InvalidConnectionName,
 
     #[error("The connection or its data was deleted while the sync was running")]
