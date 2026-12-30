@@ -59,3 +59,22 @@ CREATE TABLE IF NOT EXISTS gitlab_mirror__merge_requests (
     PRIMARY KEY (tenant_id, connection_id, project_id, iid),
     CONSTRAINT uq_gitlab_mirror__merge_requests__id UNIQUE (tenant_id, connection_id, id)
 );
+
+CREATE TABLE IF NOT EXISTS gitlab_mirror__notes (
+    tenant_id BINARY(16) NOT NULL,
+    connection_id BINARY(16) NOT NULL,
+    id BIGINT NOT NULL,
+    project_id BIGINT NOT NULL,
+    item_type VARCHAR(32) NOT NULL,
+    item_iid BIGINT NOT NULL,
+    discussion_id VARCHAR(64) NOT NULL,
+    note_type VARCHAR(32),
+    `system` BOOLEAN NOT NULL,
+    author_id BIGINT,
+    created_at DATETIME(6) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    data_json LONGTEXT NOT NULL,
+    extracted_at DATETIME(6) NOT NULL,
+    PRIMARY KEY (tenant_id, connection_id, id),
+    KEY idx_gitlab_mirror__notes__item (tenant_id, connection_id, project_id, item_type, item_iid)
+);

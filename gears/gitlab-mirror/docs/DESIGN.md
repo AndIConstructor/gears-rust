@@ -358,13 +358,35 @@ Where each family gets its data:
 | Issues | The REST object without `_links`, stored in `data_json` and served as it is |
 | Commits, branches, tags, releases, milestones, labels, pipelines, jobs, deployments | The REST object, stored in `data_json` and served as it is |
 | Merge requests | The REST list object; `diff_refs`, `head_pipeline`, `changes_count` and `detailed_merge_status` come from the batch, because the list is older than the details |
-| `/notes`, `/discussions` | The batch, rebuilt as below |
+| `/notes`, `/discussions` | The batch, rebuilt as below and stored in `gitlab_mirror__notes`; `/discussions` is built from the notes with the same `discussion_id` |
 | `/approvals` | The batch: `approved`, `approved_by`, and on EE `approvals_required` and `approvals_left`. On CE these two are left out, as CE itself does |
 | `/merge_requests/:iid/commits` | The batch, stored in `gitlab_mirror__merge_request_commits` and rebuilt as below. `gitlab_mirror__commits` is not enough, because it holds only the default branch |
 | `/merge_requests/:iid/pipelines` | The batch gives the list; pipelines are taken from their own table when they are there |
 | `/diffs`, `/diff`, `/statuses`, `/comments`, `/award_emoji`, `/resource_*_events` | The REST object of the same endpoint |
 
 The full table, field by field, is written together with these routes ([gears-rust#6765](https://github.com/constructorfabric/gears-rust/issues/6765)). Tests compare every route with recorded answers of GitLab 18.4 and of the current version, and a field that is missing fails the test unless the table names it as a gap.
+
+How comments get from GitLab to the mirror's routes:
+
+```text
+COMMENT ON A MERGE REQUEST OR ISSUE
+
+GitLab:  POST /api/graphql  (discussions)
+   ↓
+Table:   gitlab_mirror__notes              one comment = one row
+   ↓
+Mirror:  GET /merge_requests/8292/notes
+         GET /merge_requests/8292/discussions
+
+
+COMMENT ON A COMMIT
+
+GitLab:  GET /repository/commits/c1d6307d.../comments
+   ↓
+Table:   gitlab_mirror__commits            column comments_json = the whole answer
+   ↓
+Mirror:  GET /repository/commits/c1d6307d.../comments
+```
 
 Fields of comments that GraphQL does not return are rebuilt from what it does return:
 
@@ -373,7 +395,7 @@ Fields of comments that GraphQL does not return are rebuilt from what it does re
 | `id` = `4558400597` | The number at the end of `gid://gitlab/Note/4558400597` |
 | `type` = `DiscussionNote`, `DiffNote` or `null` | The type name inside the same id: `gid://gitlab/DiscussionNote/...`; `Note` becomes `null` |
 | discussion `id` | The end of `gid://gitlab/Discussion/0de0701d...` |
-| `individual_note` | `true` when the discussion's `replyId` contains `IndividualNoteDiscussion` |
+| `individual_note` | `true` when the `type` of its notes is `null`, `false` for `DiscussionNote` and `DiffNote` |
 | `noteable_type`, `noteable_id`, `noteable_iid` | The item the batch was read for |
 
 The fields of a merge request's commit come from the batch too. What GraphQL names differently or does not return is rebuilt:
@@ -393,8 +415,11 @@ The fields of a merge request's commit come from the batch too. What GraphQL nam
 - `parent_ids`, `trailers` and `extended_trailers` of a merge request's commit, unless the commit is also in `gitlab_mirror__commits`
 - `tag` of `head_pipeline`
 - `detailed_status` of `head_pipeline`, because it would take the second query of [3.8.1](#381-reading-comments-in-batches) above the limit of 200 without a token
-- `archived` of `head_pipeline`, and `locked` of a person, such as the pipeline's `user` or the author of a comment. Only GitLab's REST API returns them, and reading them there would take one more request for every merge request
+- `archived` of `head_pipeline`. Only GitLab's REST API returns it, and reading it there would take one more request for every merge request
+- `locked` of a person that comes from GraphQL, such as the author of a comment. GitLab's REST API returns it, but `GET /users?username=vtak` is one more request for every person, and the PRD forbids reading user profiles (`cpt-cf-gitlab-mirror-fr-contributor-derivation`). `locked` is `true` while GitLab has locked the login, for example after too many wrong passwords. It can change at any time, so a stored value would often be out of date. A blocked account is not lost: its `state` is `blocked`
 - `_links` of an issue, because its addresses lead to GitLab's API and not to the mirror. **Example:** issue 8901 comes with `"notes": "https://gitlab.com/api/v4/projects/34675721/issues/8901/notes"`. A program that follows it leaves the mirror and may send its platform token to GitLab. The `_links` of a release stay, because they are web pages, like `web_url`
+
+**Times without milliseconds**: GraphQL returns times in whole seconds, so everything that is read through it has them like that. **Example:** `created_at` of the `head_pipeline` of merge request 8292 is `2026-12-22T09:22:45.922Z` in GitLab's REST API and `2026-12-22T09:22:45Z` in the mirror.
 
 #### Gear API
 
@@ -612,10 +637,14 @@ The branches of a merge request are in `data_json`. Its approvals are in `gitlab
 | Column | Description |
 |---|---|
 | `tenant_id`, `connection_id`, `id` | Primary key; a note id is unique on the server |
-| `project_id`, `item_type`, `item_iid` | The item it belongs to; `item_type` is `issue`, `merge_request` or `commit`; for a commit, `item_sha` is set instead of `item_iid` |
-| `discussion_id`, `note_type`, `system`, `internal` | GitLab's grouping and marks |
-| `body`, `author_id`, `created_at`, `updated_at`, `position_json`, `resolved` | Content |
+| `project_id`, `item_type`, `item_iid` | The item it belongs to; `item_type` is `issue` or `merge_request`; index with tenant and connection |
+| `discussion_id`, `note_type`, `system` | GitLab's grouping and marks |
+| `author_id` | To find all notes of a person, see [3.8.7](#387-erasing-a-person) |
+| `created_at`, `updated_at` | For order |
+| `data_json` | The note as GitLab's `/notes` returns it, with `body`, `position`, `resolved`, `internal` and the whole author; served as it is |
 | `extracted_at` | When the row was read |
+
+A discussion has no table of its own. GitLab returns only `id`, `individual_note` and `notes` for it, and all three come from the notes with the same `discussion_id`.
 
 **Example**: the comments of issue 1330 and of merge request 1330 differ only in `item_type`:
 
@@ -672,9 +701,11 @@ Rows have no `connection_id`, and deleting a project, a connection or all data o
 
 #### Other Mirrored Tables
 
-`gitlab_mirror__discussions`, `gitlab_mirror__approvals`, `gitlab_mirror__merge_request_commits`, `gitlab_mirror__merge_request_files`, `gitlab_mirror__reactions`, `gitlab_mirror__activity_events`, `gitlab_mirror__commits`, `gitlab_mirror__commit_files`, `gitlab_mirror__commit_statuses`, `gitlab_mirror__branches`, `gitlab_mirror__tags`, `gitlab_mirror__releases`, `gitlab_mirror__labels`, `gitlab_mirror__milestones`, `gitlab_mirror__pipelines`, `gitlab_mirror__jobs`, `gitlab_mirror__deployments`, `gitlab_mirror__contributors`. Each has `tenant_id`, `connection_id` and `project_id` in its key and an `extracted_at` time. Tables of things that hang on an issue or a merge request have `item_type` and `item_iid`.
+`gitlab_mirror__approvals`, `gitlab_mirror__merge_request_commits`, `gitlab_mirror__merge_request_files`, `gitlab_mirror__reactions`, `gitlab_mirror__activity_events`, `gitlab_mirror__commits`, `gitlab_mirror__commit_files`, `gitlab_mirror__commit_statuses`, `gitlab_mirror__branches`, `gitlab_mirror__tags`, `gitlab_mirror__releases`, `gitlab_mirror__labels`, `gitlab_mirror__milestones`, `gitlab_mirror__pipelines`, `gitlab_mirror__jobs`, `gitlab_mirror__deployments`, `gitlab_mirror__contributors`. Each has `tenant_id`, `connection_id` and `project_id` in its key and an `extracted_at` time. Tables of things that hang on an issue or a merge request have `item_type` and `item_iid`.
 
 `gitlab_mirror__merge_request_commits` holds each commit in full: `sha`, position in the list, message, name, email and date of the author and of the committer, and the author's account. A commit of an open merge request is not on the default branch yet, and after a squash it never gets there, so `gitlab_mirror__commits` may not have it.
+
+Comments on a commit are saved in `gitlab_mirror__commits`, in the column `comments_json`. The column holds the answer of `GET /repository/commits/:sha/comments` without changes. It is `NULL` until the first read.
 
 #### Migrations
 
@@ -688,7 +719,7 @@ GitLab has no list of all comments of a project: `/projects/:id/notes` answers `
 
 A batch names its items by number and asks for everything that hangs on them.
 
-A batch of merge requests takes two queries. One query with all the fields has a complexity of 289, and GitLab refuses more than 250. The first query asks for the discussions:
+A batch of merge requests takes two queries. One query with all the fields has a complexity of 297, and GitLab refuses more than 250. The first query asks for the discussions:
 
 ```graphql
 query($path: ID!, $iids: [String!]) {
@@ -720,7 +751,7 @@ query($path: ID!, $iids: [String!]) {
     }
   }
 }
-fragment person on User { id username name state avatarUrl webUrl }
+fragment person on User { id username publicEmail name state avatarUrl webUrl }
 ```
 
 The second asks for everything else:
@@ -756,7 +787,7 @@ query($path: ID!, $iids: [String!]) {
     }
   }
 }
-fragment person on User { id username name state avatarUrl webUrl }
+fragment person on User { id username publicEmail name state avatarUrl webUrl }
 ```
 
 The batch for issues has `issues(iids: $iids)` with `discussions`. GraphQL has no reactions on `Issue`, so the same query also asks `workItems(iids: $iids)` for its award emoji widget. It must not filter by `types`: with `ISSUE`, 4 of 50 issues were missing.
@@ -765,12 +796,12 @@ Measured, unauthenticated:
 
 | Batch | Complexity (limit 200, or 250 with a token) | Time |
 |---|---|---|
-| First query, 20 merge requests | 113 | 6 to 7 s |
-| Second query, 20 merge requests | 191 | 2 s |
+| First query, 20 merge requests | 117 | 6 to 7 s |
+| Second query, 20 merge requests | 195 | 2 s |
 | 50 merge requests with discussions only | 76 | 20 s |
 | 50 issues with discussions and reactions | 148 | 14 s |
 
-The complexity depends on the fields a query asks for, not on how many items it names. The time depends on both.
+The complexity depends on the fields a query asks for, not on how many items it names. The time depends on both. The last two rows were measured without `publicEmail`, which adds 3 to 8 to the complexity of a query.
 
 Rules:
 

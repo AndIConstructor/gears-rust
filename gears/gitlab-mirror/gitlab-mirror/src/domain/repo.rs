@@ -6,6 +6,7 @@ use crate::domain::connection::{Connection, ConnectionSettings};
 use crate::domain::error::DomainError;
 use crate::domain::issue::Issue;
 use crate::domain::merge_request::{MergeRequest, MergeRequestDetails, StoredMergeRequest};
+use crate::domain::note::{Note, Noteable};
 use crate::domain::project::Project;
 
 #[async_trait]
@@ -156,5 +157,48 @@ pub trait MergeRequestRepository: Send + Sync {
         connection_id: Uuid,
         project_id: i64,
         iid: i64,
+    ) -> Result<bool, DomainError>;
+}
+
+#[async_trait]
+pub trait NoteRepository: Send + Sync {
+    async fn save(
+        &self,
+        scope: &AccessScope,
+        tenant_id: Uuid,
+        connection_id: Uuid,
+        version: i64,
+        notes: Vec<Note>,
+    ) -> Result<(), DomainError>;
+
+    async fn replace(
+        &self,
+        scope: &AccessScope,
+        tenant_id: Uuid,
+        connection_id: Uuid,
+        version: i64,
+        noteable: Noteable,
+        notes: Vec<Note>,
+    ) -> Result<(), DomainError>;
+
+    async fn find_by_id(
+        &self,
+        scope: &AccessScope,
+        connection_id: Uuid,
+        id: i64,
+    ) -> Result<Option<Note>, DomainError>;
+
+    async fn list(
+        &self,
+        scope: &AccessScope,
+        connection_id: Uuid,
+        noteable: Noteable,
+    ) -> Result<Vec<Note>, DomainError>;
+
+    async fn delete(
+        &self,
+        scope: &AccessScope,
+        connection_id: Uuid,
+        id: i64,
     ) -> Result<bool, DomainError>;
 }

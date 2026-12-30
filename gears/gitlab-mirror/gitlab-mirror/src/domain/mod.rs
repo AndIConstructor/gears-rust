@@ -1,7 +1,9 @@
 pub mod connection;
 pub mod error;
 pub mod issue;
+pub mod item;
 pub mod merge_request;
+pub mod note;
 pub mod project;
 pub mod repo;
 pub mod service;
