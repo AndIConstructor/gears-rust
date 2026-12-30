@@ -41,3 +41,21 @@ CREATE TABLE IF NOT EXISTS gitlab_mirror__issues (
     PRIMARY KEY (tenant_id, connection_id, project_id, iid),
     CONSTRAINT uq_gitlab_mirror__issues__id UNIQUE (tenant_id, connection_id, id)
 );
+
+CREATE TABLE IF NOT EXISTS gitlab_mirror__merge_requests (
+    tenant_id TEXT NOT NULL,
+    connection_id TEXT NOT NULL,
+    project_id INTEGER NOT NULL,
+    iid INTEGER NOT NULL,
+    id INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    closed_at TEXT,
+    data_json TEXT NOT NULL,
+    details_json TEXT,
+    detailed_merge_status TEXT,
+    extracted_at TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, connection_id, project_id, iid),
+    CONSTRAINT uq_gitlab_mirror__merge_requests__id UNIQUE (tenant_id, connection_id, id)
+);

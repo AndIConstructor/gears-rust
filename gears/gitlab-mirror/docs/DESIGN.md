@@ -589,7 +589,7 @@ One row for each group above a project. The project itself names only its neares
 
 **ID**: `cpt-cf-gitlab-mirror-dbtable-items`
 
-Two tables with the same base columns; merge requests also have branches, approval and merge status columns.
+Two tables with the same columns. `gitlab_mirror__merge_requests` has two more, `details_json` and `detailed_merge_status`.
 
 | Column | Description |
 |---|---|
@@ -597,7 +597,13 @@ Two tables with the same base columns; merge requests also have branches, approv
 | `id` | GitLab's id, unique on the server; unique index with tenant and connection |
 | `state`, `created_at`, `updated_at`, `closed_at` | For filters and order |
 | `data_json` | The REST object, for an issue without `_links`; served as it is |
+| `details_json` | Merge requests only: `head_pipeline`, `diff_refs` and `changes_count`; `NULL` until they are read |
+| `detailed_merge_status` | Merge requests only: each sync searches for `checking`, see [3.8.2](#382-change-detection); `NULL` until it is read |
 | `extracted_at` | When the row was read |
+
+`GET /projects/:id/merge_requests` does not return `head_pipeline`, `diff_refs` and `changes_count`. They come from the second GraphQL query in [3.8.1](#381-reading-comments-in-batches), together with `detailed_merge_status`. When a merge request from `GET /projects/:id/merge_requests` is saved, `details_json` and `detailed_merge_status` stay as they are.
+
+The branches of a merge request are in `data_json`. Its approvals are in `gitlab_mirror__approvals`.
 
 #### Table: gitlab_mirror__notes
 

@@ -7,7 +7,8 @@ const POSTGRES: &str = include_str!("m0001_initial/postgres.sql");
 const MYSQL: &str = include_str!("m0001_initial/mysql.sql");
 const SQLITE: &str = include_str!("m0001_initial/sqlite.sql");
 
-const TABLES: [&str; 3] = [
+const TABLES: [&str; 4] = [
+    "gitlab_mirror__merge_requests",
     "gitlab_mirror__issues",
     "gitlab_mirror__projects",
     "gitlab_mirror__connections",

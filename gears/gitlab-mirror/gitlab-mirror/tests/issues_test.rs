@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::slice;
+
 use chrono::{DateTime, Duration, Utc};
 use common::{OTHER_TENANT, TENANT, database, settings};
 use gitlab_mirror::domain::connection::Connection;
@@ -82,7 +84,7 @@ async fn an_issue_saved_twice_is_one_row_with_the_second_values() {
 
     let first = issue(RUNNER, 40_900, 214_920_852);
     store.save(&work, vec![first.clone()]).await.unwrap();
-    assert_eq!(store.list(&work, RUNNER).await, [first.clone()]);
+    assert_eq!(store.list(&work, RUNNER).await, slice::from_ref(&first));
 
     let second = Issue {
         state: "closed".to_owned(),
@@ -152,7 +154,7 @@ async fn the_same_number_in_two_projects_is_two_issues() {
         .unwrap();
 
     assert_eq!(store.list(&work, RUNNER).await, [in_runner]);
-    assert_eq!(store.list(&work, GITLAB).await, [in_gitlab.clone()]);
+    assert_eq!(store.list(&work, GITLAB).await, slice::from_ref(&in_gitlab));
 
     assert!(
         store
