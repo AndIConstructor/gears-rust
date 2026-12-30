@@ -596,7 +596,6 @@ Two tables with the same base columns; merge requests also have branches, approv
 | `tenant_id`, `connection_id`, `project_id`, `iid` | Primary key |
 | `id` | GitLab's id, unique on the server; unique index with tenant and connection |
 | `state`, `created_at`, `updated_at`, `closed_at` | For filters and order |
-| `confidential` | Issues only |
 | `data_json` | The REST object, for an issue without `_links`; served as it is |
 | `extracted_at` | When the row was read |
 

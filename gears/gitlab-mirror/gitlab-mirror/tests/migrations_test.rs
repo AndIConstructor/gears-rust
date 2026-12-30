@@ -4,7 +4,11 @@ use gitlab_mirror::infra::storage::migrations::Migrator;
 use sea_orm_migration::sea_orm::Database;
 use sea_orm_migration::{MigratorTrait, SchemaManager};
 
-const TABLES: [&str; 2] = ["gitlab_mirror__connections", "gitlab_mirror__projects"];
+const TABLES: [&str; 3] = [
+    "gitlab_mirror__connections",
+    "gitlab_mirror__projects",
+    "gitlab_mirror__issues",
+];
 
 #[tokio::test]
 async fn the_migration_applies_and_rolls_back_on_a_clean_database() {

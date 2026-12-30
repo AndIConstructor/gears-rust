@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::domain::connection::{Connection, ConnectionSettings};
 use crate::domain::error::DomainError;
+use crate::domain::issue::Issue;
 use crate::domain::project::Project;
 
 #[async_trait]
@@ -69,5 +70,40 @@ pub trait ProjectRepository: Send + Sync {
         scope: &AccessScope,
         connection_id: Uuid,
         project_id: i64,
+    ) -> Result<bool, DomainError>;
+}
+
+#[async_trait]
+pub trait IssueRepository: Send + Sync {
+    async fn save(
+        &self,
+        scope: &AccessScope,
+        tenant_id: Uuid,
+        connection_id: Uuid,
+        version: i64,
+        issues: Vec<Issue>,
+    ) -> Result<(), DomainError>;
+
+    async fn find_by_iid(
+        &self,
+        scope: &AccessScope,
+        connection_id: Uuid,
+        project_id: i64,
+        iid: i64,
+    ) -> Result<Option<Issue>, DomainError>;
+
+    async fn list(
+        &self,
+        scope: &AccessScope,
+        connection_id: Uuid,
+        project_id: i64,
+    ) -> Result<Vec<Issue>, DomainError>;
+
+    async fn delete(
+        &self,
+        scope: &AccessScope,
+        connection_id: Uuid,
+        project_id: i64,
+        iid: i64,
     ) -> Result<bool, DomainError>;
 }
