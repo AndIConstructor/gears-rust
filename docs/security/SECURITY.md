@@ -257,8 +257,8 @@ Custom architecture lints (`DE0901`, `DE0902`, via `cargo gears lint`) validate 
 Gears provide a **plugin-based credential storage gateway** for managing secrets across the platform. The architecture separates the gateway (routing, authorization) from storage backends (plugin implementations).
 
 ```
-Consumer → CredStoreClientV1 → Gateway Service → GTS Plugin Discovery
-         → CredStorePluginClientV1 (vendor backend)
+Consumer → CredStoreClientV2 → Gateway Service → GTS Plugin Discovery
+         → CredStorePluginClientV2 (vendor backend)
 ```
 
 ### Secret Material Handling
@@ -271,7 +271,7 @@ The SDK enforces secure handling of secret material at the type level:
 | **Log safety** | `Debug` and `Display` implementations on `SecretValue` emit `[REDACTED]` — secrets cannot leak through logging |
 | **Serialization safety** | `SecretValue` does not implement `Serialize`/`Deserialize` — secrets cannot be accidentally persisted or transmitted |
 | **Key validation** | `SecretRef` validates keys as `[a-zA-Z0-9_-]+` (max 255 chars, no colons) — prevents injection via key names |
-| **Anti-enumeration** | Failed lookups return `Ok(None)`, not a distinct "forbidden" error — prevents existence probing |
+| **Anti-enumeration** | A record the caller may not see reads as absent (`Ok(None)`), not as a distinct "forbidden" error — prevents existence probing |
 
 ### Scoping Model
 
@@ -283,7 +283,7 @@ Credentials are scoped along three visibility levels:
 
 ### Plugin Isolation
 
-The gateway enforces authorization via `SecurityContext`; plugins are **single-tenant-level adapters** that handle storage only. Built-in reference plugin: `static-credstore-plugin` (YAML-defined, in-memory — development/test use).
+The gateway enforces authorization via `SecurityContext`; plugins are **single-tenant-level adapters** that handle storage only. Built-in plugins: `static-credstore-plugin` (in-memory, values written through the gateway API — development/test use) and `vault-credstore-plugin` (HashiCorp Vault / OpenBao KV v2).
 
 ### Planned Encryption at Rest
 
@@ -319,7 +319,7 @@ Ancestor bind flows (descendant reusing parent upstream aliases) have separate a
 
 ### Credential Isolation
 
-Outbound authentication credentials are **never stored in OAGW configuration**. Auth configs reference secrets via `cred://` URIs, resolved through `CredStoreClientV1` under the caller's `SecurityContext`. OAuth2 client-credentials tokens are cached with keys scoped by `(tenant, subject, auth_method)`, preventing cross-tenant token reuse.
+Outbound authentication credentials are **never stored in OAGW configuration**. Auth configs reference secrets via `cred://` URIs, resolved through `CredStoreClientV2` under the caller's `SecurityContext`. OAuth2 client-credentials tokens are cached with keys scoped by `(tenant, subject, auth_method)`, preventing cross-tenant token reuse.
 
 ### Auth Plugins
 
@@ -329,6 +329,7 @@ Per-upstream/route authentication plugins modify outbound requests:
 |---|---|
 | `noop` | No authentication (pass-through) |
 | `api-key` | Injects API key from credential store |
+| `basic` | Injects an HTTP Basic (RFC 7617) `Authorization` header; user name and password from credential store |
 | `oauth2-client-credentials` | Client credentials grant (form/basic), token caching with tenant isolation |
 
 ### Request Hardening
@@ -647,9 +648,11 @@ make fuzz-list     # List available targets
 
 Multiple automated scanners run on every pull request and/or on schedule:
 
+Scanning coverage is measured once a quarter in a dated report: what ran, what a path filter skipped, which scanner applies where, and how results are reviewed. The first report is [scanning-coverage.md](./scanning-coverage.md), for 2026-12-07 through 2026-12-13.
+
 | Scanner | What It Checks | Trigger |
 |---|---|---|
-| **[CodeQL](https://codeql.github.com/)** | Static analysis for security vulnerabilities (Actions, Python, Rust) | PRs to `main` + weekly schedule |
+| **[CodeQL](https://codeql.github.com/)** | Static analysis for security vulnerabilities (Actions, Python, Rust) | PRs to `main` + daily schedule ([codeql.yml](../../.github/workflows/codeql.yml#L13-L14)) |
 | **[OpenSSF Scorecard](https://scorecard.dev/)** | Supply-chain security posture (branch protection, dependency pinning, CI/CD hardness) | Weekly + branch protection changes |
 | **[cargo-deny](https://embarkstudios.github.io/cargo-deny/)** | RustSec advisories, license compliance, source restrictions | Every CI run |
 | **[ClusterFuzzLite](https://google.github.io/clusterfuzzlite/)** | Crash/panic/complexity bugs via fuzzing with address sanitizer | PRs to `main`/`develop` |
@@ -681,6 +684,8 @@ Gears follow a **spec-driven development** lifecycle where PRD and DESIGN docume
 - **ISO 29148 alignment** — global guidelines reference `guidelines/SECURITY.md` for security policies and threat models
 - **Testing strategy** — 90%+ code coverage target with explicit security testing category (unit, integration, e2e, security, performance)
 - **Git/PR record** — all changes flow through PRs with review and immutable merge/audit trail
+- **Adopted standards** — the secure coding and review standards, their scope and the dated review records per high-impact class: [secure-coding-standards.md](./secure-coding-standards.md)
+- **Security metrics** — the metric definitions, the dated readings and the improvement record are kept in [security-metrics.md](security-metrics.md)
 
 ## 14. Repository Scaffolding — Gears CLI
 

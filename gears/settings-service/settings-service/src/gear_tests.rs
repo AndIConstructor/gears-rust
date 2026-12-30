@@ -597,7 +597,7 @@ fn hub_over(
         types_registry_sdk::testing::MockTypesRegistryClient::new(),
     ));
     platform.install(&hub);
-    hub.register::<dyn credstore_sdk::CredStoreClientV1>(Arc::new(
+    hub.register::<dyn credstore_sdk::CredStoreClientV2>(Arc::new(
         credstore_sdk::test_util::MockCredStoreClient::empty(),
     ));
     hub
@@ -804,7 +804,7 @@ async fn init_refuses_to_start_without_the_registry_it_calls_during_init() {
     // so a registry that is absent must be found here — not by a read that has
     // already passed authorization and reached the database.
     let hub = Arc::new(ClientHub::new());
-    hub.register::<dyn credstore_sdk::CredStoreClientV1>(Arc::new(
+    hub.register::<dyn credstore_sdk::CredStoreClientV2>(Arc::new(
         credstore_sdk::test_util::MockCredStoreClient::empty(),
     ));
     let ctx = context_with(json!({}), hub).await;
@@ -843,7 +843,7 @@ async fn init_refuses_to_start_without_the_registry_contract_it_lists_published_
     hub.register::<dyn types_registry_sdk::TypesRegistryClient>(Arc::new(
         types_registry_sdk::testing::MockTypesRegistryClient::new(),
     ));
-    hub.register::<dyn credstore_sdk::CredStoreClientV1>(Arc::new(
+    hub.register::<dyn credstore_sdk::CredStoreClientV2>(Arc::new(
         credstore_sdk::test_util::MockCredStoreClient::empty(),
     ));
     let ctx = context_with(json!({}), hub).await;
@@ -1479,7 +1479,7 @@ async fn a_retention_pass_reports_its_outcome_so_a_failure_is_not_a_quiet_zero()
     );
 
     // A database without the audit table: the delete fails.
-    let broken = toolkit_db::DBProvider::new(
+    let broken = toolkit_db::legacy::DBProvider::new(
         toolkit_db::connect_db(
             "sqlite::memory:",
             toolkit_db::ConnectOpts {
@@ -1507,7 +1507,7 @@ async fn a_failed_review_pass_publishes_nothing_so_the_gauge_keeps_its_last_valu
     // All or nothing: a pass that cannot count every source records no source
     // at all, rather than zero for the ones it did not reach — a zero would
     // read as "the backlog was fixed".
-    let broken = toolkit_db::DBProvider::new(
+    let broken = toolkit_db::legacy::DBProvider::new(
         toolkit_db::connect_db(
             "sqlite::memory:",
             toolkit_db::ConnectOpts {

@@ -65,6 +65,7 @@ toolkit-utils = { workspace = true, features = ["humantime-serde"] }
 inventory = { workspace = true }
 async-trait = { workspace = true }
 axum = { workspace = true }
+base64 = { workspace = true }
 http = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
@@ -126,11 +127,12 @@ rcgen = { workspace = true, optional = true }
 authz-resolver-sdk = { workspace = true, features = ["test-util"] }
 cf-gears-oagw = { path = ".", features = ["test-utils"] }
 credstore-sdk = { workspace = true, features = ["test-util"] }
+toolkit-odata = { workspace = true }
 toolkit = { workspace = true, features = ["bootstrap", "test-support"] }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 types-registry-sdk = { workspace = true, features = ["test-util"] }
 # The real registry, for managed admission of the OAGW catalog.
-types-registry = { workspace = true, features = ["test-util"] }
+types-registry = { package = "cf-gears-types-registry", path = "../../types-registry/types-registry", features = ["test-util"] }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "time", "net", "test-util"] }
 tower = { workspace = true, features = ["util"] }
 hyper = { workspace = true }

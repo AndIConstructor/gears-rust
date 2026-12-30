@@ -23,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 use toolkit::api::OpenApiRegistry;
 use toolkit::lifecycle::ReadySignal;
 use toolkit::{DatabaseCapability, Gear, GearCtx, RestApiCapability};
-use toolkit_db::{DBProvider, DbError};
+use toolkit_db::{DbError, legacy::DBProvider};
 use tracing::{error, info, warn};
 use types_registry_sdk::{PlatformTypesRegistryApi, TypesRegistryClient};
 
@@ -1675,7 +1675,7 @@ impl Gear for SettingsService {
         // `credstore` is in `deps`, so its client is available here.
         let credstore = ctx
             .client_hub()
-            .get::<dyn credstore_sdk::CredStoreClientV1>()
+            .get::<dyn credstore_sdk::CredStoreClientV2>()
             .map_err(|e| anyhow::anyhow!("{}: credstore client: {e}", Self::MODULE_NAME))?;
         let secrets: Arc<dyn crate::domain::ports::SecretManager> = Arc::new(
             crate::infra::secret_manager::CredStoreSecretManager::new(credstore),

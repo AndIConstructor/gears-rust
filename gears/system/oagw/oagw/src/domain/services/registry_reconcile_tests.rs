@@ -9,11 +9,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use credstore_sdk::CredStoreClientV1;
+use credstore_sdk::CredStoreClientV2;
 use tenant_resolver_sdk::{TenantId, TenantResolverClient};
 use tokio_util::sync::CancellationToken;
+use toolkit_canonical_errors::CanonicalError;
 use toolkit_db::test_support::{QueryKind, QueryRecorder};
-use toolkit_db::{DBProvider, Db};
+use toolkit_db::{Db, legacy::DBProvider};
 use tracing_test::traced_test;
 use uuid::Uuid;
 
@@ -36,7 +37,7 @@ use crate::domain::services::{
 use crate::domain::ssrf::SsrfGuard;
 use crate::domain::test_support::{
     ErroringCredStore, MockCredStoreClient, MockTenantResolverClient, ProvisioningMetrics,
-    UnauthorizedTenantResolver, UnavailableStorage, allow_all_enforcer,
+    UnauthorizedTenantResolver, UnavailableStorage, allow_all_enforcer, cs_error,
 };
 use crate::infra::proxy_cache::testing::CacheMetrics;
 use crate::infra::proxy_cache::{
@@ -217,7 +218,7 @@ impl Stores {
 pub(crate) fn planes_over(
     stores: Stores,
     tenants: Arc<dyn TenantResolverClient>,
-    credstore: Arc<dyn CredStoreClientV1>,
+    credstore: Arc<dyn CredStoreClientV2>,
 ) -> (Arc<ControlPlaneServiceImpl>, Arc<RegistryProvisionerImpl>) {
     planes_guarded(stores, tenants, credstore, SsrfGuard::disabled())
 }
@@ -226,7 +227,7 @@ pub(crate) fn planes_over(
 fn planes_guarded(
     stores: Stores,
     tenants: Arc<dyn TenantResolverClient>,
-    credstore: Arc<dyn CredStoreClientV1>,
+    credstore: Arc<dyn CredStoreClientV2>,
     ssrf: SsrfGuard,
 ) -> (Arc<ControlPlaneServiceImpl>, Arc<RegistryProvisionerImpl>) {
     let cp = Arc::new(ControlPlaneServiceImpl::new(
@@ -326,7 +327,7 @@ impl CachedPlanes {
         ttl: Duration,
         max_stale: Duration,
     ) -> Self {
-        let credstore: Arc<dyn CredStoreClientV1> = Arc::new(MockCredStoreClient::empty());
+        let credstore: Arc<dyn CredStoreClientV2> = Arc::new(MockCredStoreClient::empty());
         let metrics = Arc::new(CacheMetrics::default());
         let cache = Arc::new(ProxyConfigCache::new(ttl, max_stale, 100, metrics.clone()));
         let reader = CachedProxyConfigReader::new(
@@ -455,7 +456,7 @@ impl Fixture {
     fn with(
         backend: Backend,
         tenants: Arc<dyn TenantResolverClient>,
-        credstore: Arc<dyn CredStoreClientV1>,
+        credstore: Arc<dyn CredStoreClientV2>,
     ) -> Self {
         Self::over(Stores::new(backend), tenants, credstore)
     }
@@ -463,7 +464,7 @@ impl Fixture {
     fn over(
         stores: Stores,
         tenants: Arc<dyn TenantResolverClient>,
-        credstore: Arc<dyn CredStoreClientV1>,
+        credstore: Arc<dyn CredStoreClientV2>,
     ) -> Self {
         let (cp, provisioner) = planes_over(stores, tenants, credstore);
         Self {
@@ -658,6 +659,7 @@ reconcile_cases!(
     a_stop_after_a_moving_routes_delete_leaves_the_rest_to_the_next_run,
     a_route_naming_its_dropped_upstream_keeps_it_serving,
     api_writes_to_registry_rows_are_rejected,
+    a_reconcile_raises_the_revision_only_of_changed_rows,
     a_lease_lost_inside_the_upstream_pass_leaves_the_rest_to_the_next_run,
     a_lease_lost_after_the_upstream_pass_leaves_the_routes_to_the_next_run,
     a_lease_lost_during_the_read_under_the_lease_writes_nothing,
@@ -865,7 +867,9 @@ async fn an_alias_held_by_an_api_upstream_skips_the_instance(b: Backend) {
     );
     assert!(f.upstream(root, id(&upstreams[0])).await.is_none());
 
-    f.cp.delete_upstream(&ctx, api.id).await.unwrap();
+    f.cp.delete_upstream(&ctx, api.id, Precondition::None)
+        .await
+        .unwrap();
     assert_eq!(f.ok(&upstreams, &routes, root).await, CREATED_ALL);
 
     // A stored instance that now wants an API upstream's alias.
@@ -1404,7 +1408,9 @@ async fn registry_and_api_routes_still_conflict(b: Backend) {
     assert_eq!(counts.routes, Tally { failed: 1, ..NONE });
     assert_eq!(f.failures(), vec![failure("route", why::CONFLICT)]);
 
-    f.cp.delete_route(&ctx, api_route.id).await.unwrap();
+    f.cp.delete_route(&ctx, api_route.id, Precondition::None)
+        .await
+        .unwrap();
     assert_eq!(f.ok(&upstreams, &routes, root).await.routes.created, 1);
     let mut api = routes[0].request.clone();
     api.id = None;
@@ -1467,9 +1473,13 @@ async fn a_dropped_upstream_that_api_routes_use_is_kept_until_they_go(b: Backend
         ManagedBy::Api
     );
 
-    f.cp.delete_route(&provisioning_ctx(root).unwrap(), api_route.id)
-        .await
-        .unwrap();
+    f.cp.delete_route(
+        &provisioning_ctx(root).unwrap(),
+        api_route.id,
+        Precondition::None,
+    )
+    .await
+    .unwrap();
     let counts = f.ok(&[], &[], root).await;
     assert_eq!(counts.upstreams, Tally { removed: 1, ..NONE });
     assert!(counts.is_clean());
@@ -1540,9 +1550,13 @@ async fn a_route_leaving_a_kept_upstream_serves_there_until_its_move_succeeds(b:
         "the registry route still serves on the kept upstream"
     );
 
-    f.cp.delete_route(&provisioning_ctx(root).unwrap(), api_route.id)
-        .await
-        .unwrap();
+    f.cp.delete_route(
+        &provisioning_ctx(root).unwrap(),
+        api_route.id,
+        Precondition::None,
+    )
+    .await
+    .unwrap();
     let counts = f.ok(&upstreams, &routes, root).await;
     assert!(counts.is_clean(), "{counts:?}");
     assert!(f.upstream(root, old_id).await.is_none());
@@ -1574,9 +1588,13 @@ async fn a_route_moving_tenant_off_a_kept_upstream_serves_there_until_it_can_mov
     );
     assert!(f.route(elsewhere, rid(&routes[0])).await.is_none());
 
-    f.cp.delete_route(&provisioning_ctx(root).unwrap(), api_route.id)
-        .await
-        .unwrap();
+    f.cp.delete_route(
+        &provisioning_ctx(root).unwrap(),
+        api_route.id,
+        Precondition::None,
+    )
+    .await
+    .unwrap();
     let counts = f.ok(&upstreams, &routes, root).await;
     assert!(counts.is_clean(), "{counts:?}");
     assert!(f.route(root, rid(&routes[0])).await.is_none());
@@ -1662,7 +1680,7 @@ async fn a_credstore_outage_aborts_and_a_refusal_skips(b: Backend) {
         stores.clone(),
         tenants.clone(),
         Arc::new(ErroringCredStore(|| {
-            credstore_sdk::CredStoreError::NoPluginAvailable
+            cs_error::unavailable("no storage plugin registered", None)
         })),
     );
     let root = Uuid::new_v4();
@@ -1673,32 +1691,36 @@ async fn a_credstore_outage_aborts_and_a_refusal_skips(b: Backend) {
         .to_string();
     assert!(err.contains("credential validation unavailable"), "{err}");
 
-    let refusal = Fixture::over(
-        stores,
-        tenants,
-        Arc::new(ErroringCredStore(|| {
-            credstore_sdk::CredStoreError::AccessDenied
-        })),
-    );
-    let counts = refusal
-        .ok(
-            &[with_secret(root), upstream_at(root, "plain.example.com")],
-            &[],
-            root,
-        )
-        .await;
-    assert_eq!(
-        counts.upstreams,
-        Tally {
-            created: 1,
-            failed: 1,
-            ..NONE
-        }
-    );
-    assert_eq!(
-        refusal.failures(),
-        vec![failure("upstream", why::VALIDATION)]
-    );
+    // Refused, expired, or its stored value lost.
+    let refusals: [fn() -> CanonicalError; 3] = [
+        cs_error::permission_denied,
+        cs_error::secret_expired,
+        || cs_error::internal("the stored value is lost"),
+    ];
+    let instances = [with_secret(root), upstream_at(root, "plain.example.com")];
+    for (n, error) in refusals.into_iter().enumerate() {
+        let refusal = Fixture::over(
+            stores.clone(),
+            tenants.clone(),
+            Arc::new(ErroringCredStore(error)),
+        );
+        let counts = refusal.ok(&instances, &[], root).await;
+        assert_eq!(
+            counts.upstreams,
+            Tally {
+                created: usize::from(n == 0),
+                unchanged: usize::from(n > 0),
+                failed: 1,
+                ..NONE
+            },
+            "case {n}"
+        );
+        assert_eq!(
+            refusal.failures(),
+            vec![failure("upstream", why::SECRET_NOT_ACCESSIBLE)],
+            "case {n}"
+        );
+    }
 }
 
 /// The tenant resolver refusing OAGW itself would fail every write the same
@@ -1973,13 +1995,67 @@ async fn api_writes_to_registry_rows_are_rejected(b: Backend) {
     ));
     unchanged().await;
     assert!(registry_managed(
-        f.cp.delete_route(&ctx, route_id).await.unwrap_err()
+        f.cp.delete_route(&ctx, route_id, Precondition::None)
+            .await
+            .unwrap_err()
     ));
     unchanged().await;
     assert!(registry_managed(
-        f.cp.delete_upstream(&ctx, uid).await.unwrap_err()
+        f.cp.delete_upstream(&ctx, uid, Precondition::None)
+            .await
+            .unwrap_err()
     ));
     unchanged().await;
+
+    // Read-only whatever revision the write expects.
+    let stale = UpdateUpstreamRequest {
+        precondition: Precondition::AnyOf(vec![]),
+        ..upstream_update(&upstream.request)
+    };
+    assert!(registry_managed(
+        f.cp.update_upstream(&ctx, uid, stale).await.unwrap_err()
+    ));
+    assert!(registry_managed(
+        f.cp.delete_route(&ctx, route_id, Precondition::AnyOf(vec![]))
+            .await
+            .unwrap_err()
+    ));
+    unchanged().await;
+}
+
+/// A reconcile raises the revision of the rows it changes and only of those:
+/// a second run over the same instances, whose stored revision is no longer
+/// 1, finds no drift and writes nothing.
+///
+/// ADR-0018: PERS-REV-004.
+async fn a_reconcile_raises_the_revision_only_of_changed_rows(b: Backend) {
+    let f = Fixture::new(b);
+    let root = Uuid::new_v4();
+    let (mut upstreams, mut routes) = registry_instances(root);
+    f.ok(&upstreams, &routes, root).await;
+    let (uid, route_id) = (id(&upstreams[0]), rid(&routes[0]));
+    let revisions = async || {
+        (
+            f.upstream(root, uid).await.unwrap().revision.get(),
+            f.route(root, route_id).await.unwrap().revision.get(),
+        )
+    };
+    assert_eq!(revisions().await, (1, 1));
+
+    upstreams[0].request.tags = vec!["new".into()];
+    f.ok(&upstreams, &routes, root).await;
+    assert_eq!(revisions().await, (2, 1));
+    routes[0].request.priority = 7;
+    f.ok(&upstreams, &routes, root).await;
+    assert_eq!(revisions().await, (2, 2));
+
+    let counts = f.ok(&upstreams, &routes, root).await;
+    let unchanged = Tally {
+        unchanged: 1,
+        ..NONE
+    };
+    assert_eq!((counts.upstreams, counts.routes), (unchanged, unchanged));
+    assert_eq!(revisions().await, (2, 2));
 }
 
 /// Every `DomainError` variant is classified: outages abort the run (no
@@ -2107,6 +2183,13 @@ fn every_domain_error_is_fatal_or_has_a_reason() {
                 id: Uuid::nil(),
             },
             Some(why::REGISTRY_MANAGED),
+        ),
+        (
+            DomainError::RevisionMismatch {
+                entity: "route",
+                id: Uuid::nil(),
+            },
+            Some(why::CONFLICT),
         ),
         (
             DomainError::SecretRefNotAccessible {
@@ -2811,14 +2894,23 @@ impl RouteRepository for FailingRoutes {
     ) -> Result<Vec<(crate::domain::repo::RowKey, Vec<Route>)>, RepositoryError> {
         self.0.list_proxy_routes(upstreams).await
     }
-    async fn update(&self, route: Route) -> Result<Route, RepositoryError> {
-        self.0.update(route).await
+    async fn update(
+        &self,
+        route: Route,
+        expected: Option<oagw_sdk::Revision>,
+    ) -> Result<Route, RepositoryError> {
+        self.0.update(route, expected).await
     }
-    async fn delete(&self, tenant_id: Uuid, id: Uuid) -> Result<(), RepositoryError> {
+    async fn delete(
+        &self,
+        tenant_id: Uuid,
+        id: Uuid,
+        expected: Option<oagw_sdk::Revision>,
+    ) -> Result<(), RepositoryError> {
         if self.1 == RouteWrite::Delete {
             return self.2.fail().await;
         }
-        self.0.delete(tenant_id, id).await
+        self.0.delete(tenant_id, id, expected).await
     }
     async fn delete_by_upstream(
         &self,

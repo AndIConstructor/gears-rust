@@ -10,12 +10,12 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use authz_resolver_sdk::AuthZResolverApi;
-use credstore_sdk::CredStoreClientV1;
+use credstore_sdk::CredStoreClientV2;
 use oagw_sdk::api::ServiceGatewayClientV1;
 use serde_json::{Value, json};
 use tenant_resolver_sdk::{TenantId, TenantResolverClient};
 use toolkit::{ClientHub, ConfigProvider, GearCtx};
-use toolkit_db::{DBProvider, Db};
+use toolkit_db::{Db, legacy::DBProvider};
 use toolkit_security::SecurityContext;
 use tracing_test::traced_test;
 use types_registry_sdk::testing_platform::MockTypesRegistry;
@@ -95,7 +95,7 @@ fn hub_over(tenants: MockTenantResolverClient, registry: MockTypesRegistry) -> A
 fn hub_with(tenants: Arc<dyn TenantResolverClient>, registry: MockTypesRegistry) -> Arc<ClientHub> {
     let hub = Arc::new(ClientHub::new());
     hub.register::<dyn TenantResolverClient>(tenants);
-    hub.register::<dyn CredStoreClientV1>(Arc::new(MockCredStoreClient::empty()));
+    hub.register::<dyn CredStoreClientV2>(Arc::new(MockCredStoreClient::empty()));
     hub.register::<dyn AuthZResolverApi>(Arc::new(CapturingAuthZResolverClient::new()));
     Arc::new(registry).install(&hub);
     hub
@@ -252,7 +252,7 @@ async fn without_database_config_init_keeps_memory_storage_and_warns() {
 async fn init_does_not_need_authz_in_the_hub() {
     let hub = Arc::new(ClientHub::new());
     hub.register::<dyn TenantResolverClient>(Arc::new(MockTenantResolverClient::single_tenant()));
-    hub.register::<dyn CredStoreClientV1>(Arc::new(MockCredStoreClient::empty()));
+    hub.register::<dyn CredStoreClientV2>(Arc::new(MockCredStoreClient::empty()));
     Arc::new(MockTypesRegistry::new()).install(&hub);
     init(&context(json!({ "config": {} }), None, hub))
         .await
@@ -359,7 +359,7 @@ fn one_upstream_registry() -> MockTypesRegistry {
 async fn post_init_needs_the_consumed_platform_registry_client() {
     let hub = Arc::new(ClientHub::new());
     hub.register::<dyn TenantResolverClient>(Arc::new(MockTenantResolverClient::single_tenant()));
-    hub.register::<dyn CredStoreClientV1>(Arc::new(MockCredStoreClient::empty()));
+    hub.register::<dyn CredStoreClientV2>(Arc::new(MockCredStoreClient::empty()));
     let gear = init(&context(json!({ "config": {} }), None, hub))
         .await
         .expect("init without the registry client");
@@ -1478,7 +1478,7 @@ async fn disable_behind(db: Db, tenant: Uuid, id: Uuid) {
     let behind = DbUpstreamRepo::new(DBProvider::<RepositoryError>::new(db));
     let mut row = behind.get_by_id(tenant, id).await.unwrap();
     row.enabled = false;
-    behind.update(row).await.unwrap();
+    behind.update(row, None).await.unwrap();
 }
 
 /// On a database the gear resolves proxy targets through the cache, and
@@ -1645,7 +1645,7 @@ async fn on_a_database_start_connects_the_cache_to_the_cluster_change_log() {
         .await
         .expect("stop");
     assert!(gear.change_feed.lock().is_none());
-    gw.delete_route(sctx(), route.id)
+    gw.delete_route(sctx(), route.id, None)
         .await
         .expect("delete route");
     assert_eq!(read_log(&log_store).await.unwrap().seq(), 3, "not logged");

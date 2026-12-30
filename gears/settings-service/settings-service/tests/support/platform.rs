@@ -50,7 +50,7 @@ use toolkit::lifecycle::WithLifecycle;
 use toolkit::{ClientHub, ConfigProvider, Gear, GearCtx, RestApiCapability};
 use toolkit_canonical_errors::CanonicalError;
 use toolkit_db::migration_runner::run_migrations_for_testing;
-use toolkit_db::{ConnectOpts, DBProvider, DbError, connect_db};
+use toolkit_db::{ConnectOpts, DbError, connect_db, legacy::DBProvider};
 use toolkit_security::SecurityContext;
 use types_registry_sdk::testing::MockTypesRegistryClient;
 use types_registry_sdk::{
@@ -1134,7 +1134,7 @@ impl Replica {
             Arc::clone(&platform.registry) as Arc<dyn TypesRegistryClient>
         );
         install_platform_registry(&hub);
-        hub.register::<dyn credstore_sdk::CredStoreClientV1>(Arc::new(
+        hub.register::<dyn credstore_sdk::CredStoreClientV2>(Arc::new(
             credstore_sdk::test_util::MockCredStoreClient::empty(),
         ));
         hub.register::<dyn TenantResolverClient>(Arc::new(TWO_LEVELS));

@@ -33,7 +33,7 @@ use toolkit::registry::GearRegistry;
 use toolkit::{ClientHub, Gear, GearCtx};
 use toolkit_canonical_errors::CanonicalError;
 use toolkit_db::migration_runner::run_migrations_for_testing;
-use toolkit_db::{ConnectOpts, DBProvider, DbError, connect_db};
+use toolkit_db::{ConnectOpts, DbError, connect_db, legacy::DBProvider};
 use toolkit_security::SecurityContext;
 use types_registry::gear::TypesRegistryGear;
 use types_registry_sdk::PlatformTypesRegistryApi;
@@ -357,7 +357,7 @@ impl Platform {
         publish(&settings, SETTINGS, &hub).await;
         publish(&BssPricingGear::default(), PRICING, &hub).await;
 
-        hub.register::<dyn credstore_sdk::CredStoreClientV1>(Arc::new(
+        hub.register::<dyn credstore_sdk::CredStoreClientV2>(Arc::new(
             credstore_sdk::test_util::MockCredStoreClient::empty(),
         ));
         let ctx = context(SETTINGS, &hub, in_memory(settings.migrations()).await);
